@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>GNN 3D Lab</title>
+    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+    <style>
+        body { background: #0a0a0a; color: #00f2ff; font-family: 'Courier New', monospace; margin: 0; display: flex; }
+        #side { width: 300px; padding: 20px; border-right: 2px solid #00f2ff; height: 100vh; }
+        #main { flex: 1; display: flex; flex-direction: column; }
+        #viz { flex: 2; background: #000; }
+        #charts { flex: 1; display: flex; border-top: 2px solid #00f2ff; }
+        .chart-box { flex: 1; border-right: 1px solid #333; padding: 10px; }
+        button { background: #00f2ff; color: #000; border: none; padding: 15px; width: 100%; cursor: pointer; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div id="side">
+        <h2>GNN 3D LAB</h2>
+        <select id="model" style="width:100%; margin-bottom:10px;">
+            <option value="GCN">GCN Architecture</option>
+            <option value="GAT">GAT (Attention)</option>
+        </select>
+        <button onclick="start()">START ENGINE</button>
+        <div id="stats" style="margin-top:20px;">Epoch: 0<br>Loss: 0.000<br>Acc: 0.0%</div>
+    </div>
+    <div id="main">
+        <div id="viz"></div>
+        <div id="charts">
+            <div id="loss_chart" class="chart-box"></div>
+            <div id="acc_chart" class="chart-box"></div>
+        </div>
+    </div>
+
+   <!-- Sửa lại đoạn <script> trong index.html -->
+<script>
+    let lossData = [], accData = [], epochs = [];
+    let isInitialized = false;
+
+    function start() {
+        const ws = new WebSocket("ws://127.0.0.1:8001/ws/train");
+        ws.onopen = () => {
+            lossData = []; accData = []; epochs = [];
+            ws.send(JSON.stringify({"model": document.getElementById('model').value, "epochs": 100}));
+        };
+
+        ws.onmessage = (e) => {
+            const d = JSON.parse(e.data);
+            if (d.type === "training_step") {
+                document.getElementById('stats').innerHTML = `Epoch: ${d.epoch}<br>Loss: ${d.loss}<br>Acc: ${(d.accuracy*100).toFixed(1)}%`;
+                
+                // Chuẩn bị dữ liệu 3D
+                const trace = {
+                    x: d.nodes.map(n => n.x),
+                    y: d.nodes.map(n => n.y),
+                    z: d.nodes.map(n => n.z),
+                    mode: 'markers',
+                    type: 'scatter3d',
+                    marker: {
+                        size: 3,
+                        color: d.nodes.map(n => n.label),
+                        colorscale: 'Viridis',
+                        opacity: 0.8
+                    }
+                };
+
+                const layout = {
+                    paper_bgcolor: '#000',
+                    scene: {
+                        xaxis: { showgrid: false, zeroline: false, showticklabels: false, title: '' },
+                        yaxis: { showgrid: false, zeroline: false, showticklabels: false, title: '' },
+                        zaxis: { showgrid: false, zeroline: false, showticklabels: false, title: '' },
+                        camera: { eye: {x: 1.5, y: 1.5, z: 1.5} }
+                    },
+                    margin: { t: 0, b: 0, l: 0, r: 0 }
+                };
+
+                // Nếu là epoch đầu tiên thì dùng newPlot, các epoch sau dùng react để mượt
+                if (!isInitialized) {
+                    Plotly.newPlot('viz', [trace], layout);
+                    isInitialized = true;
+                } else {
+                    Plotly.react('viz', [trace], layout);
+                }
+
+                // Cập nhật biểu đồ Metrics ở dưới
+                lossData.push(d.loss); accData.push(d.accuracy); epochs.push(d.epoch);
+                Plotly.react('loss_chart', [{x: epochs, y: lossData, type: 'scatter', name: 'Loss', line:{color:'#ff0055'}}], 
+                    {paper_bgcolor:'#000', plot_bgcolor:'#000', font:{color:'#fff'}, margin:{t:30,b:30,l:30,r:10}, title:'Loss'});
+                Plotly.react('acc_chart', [{x: epochs, y: accData, type: 'scatter', name: 'Acc', line:{color:'#00f2ff'}}], 
+                    {paper_bgcolor:'#000', plot_bgcolor:'#000', font:{color:'#fff'}, margin:{t:30,b:30,l:30,r:10}, title:'Accuracy'});
+            }
+        };
+    }
+</script>
+</body>
+</html>

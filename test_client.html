@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>GNN Insight - Live Visualizer</title>
+    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+    <style>
+        body { background: #121212; color: white; font-family: 'Segoe UI', sans-serif; margin: 0; display: flex; height: 100vh; }
+        #sidebar { width: 300px; background: #1e1e1e; padding: 20px; border-right: 1px solid #333; overflow-y: auto; }
+        #main { flex: 1; padding: 20px; position: relative; }
+        .card { background: #252525; padding: 15px; border-radius: 8px; margin-bottom: 15px; }
+        button { width: 100%; padding: 12px; background: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; }
+        #chart { width: 100%; height: 600px; background: #000; border-radius: 10px; }
+    </style>
+</head>
+<body>
+    <div id="sidebar">
+        <h2>⚙️ Control Panel</h2>
+        <div class="card">
+            <label>Model Architecture:</label>
+            <select id="modelType" style="width: 100%; padding: 5px; margin-top: 5px;">
+                <option value="GCN">GCN (Graph Conv)</option>
+                <option value="GAT">GAT (Attention)</option>
+                <option value="SAGE">GraphSAGE</option>
+            </select>
+        </div>
+        <button id="startBtn">🚀 START TRAINING</button>
+        <div class="card" style="margin-top: 20px;">
+            <h4>Metrics</h4>
+            <div id="metricsLog">Epoch: 0<br>Loss: 0.0000<br>Acc: 0.00%</div>
+        </div>
+    </div>
+    <div id="main">
+        <h2 id="status">Status: Ready</h2>
+        <div id="chart"></div>
+    </div>
+
+    <script>
+        let ws;
+        const startBtn = document.getElementById('startBtn');
+        const chartDiv = document.getElementById('chart');
+
+        startBtn.onclick = () => {
+            if (ws) ws.close();
+            ws = new WebSocket("ws://127.0.0.1:8001/ws/train");
+            
+            ws.onopen = () => {
+                const config = {
+                    "dataset_type": "standard",
+                    "dataset_name": "Cora",
+                    "model": document.getElementById('modelType').value,
+                    "lr": 0.01,
+                    "epochs": 100
+                };
+                ws.send(JSON.stringify(config));
+                document.getElementById('status').innerText = "Status: Training...";
+            };
+
+            ws.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                if (data.type === "training_step") {
+                    // Cập nhật Metrics
+                    document.getElementById('metricsLog').innerHTML = 
+                        `Epoch: ${data.epoch}<br>Loss: ${data.loss}<br>Acc: ${(data.accuracy * 100).toFixed(2)}%`;
+                    
+                    // Vẽ biểu đồ 2D Scatter (Latent Space)
+                    const trace = {
+                        x: data.nodes.map(n => n.x),
+                        y: data.nodes.map(n => n.y),
+                        mode: 'markers',
+                        type: 'scatter3d',
+                        marker: { 
+                            size: 8, 
+                            color: data.nodes.map(n => n.label), // Màu theo nhãn thật
+                            colorscale: 'Viridis',
+                            line: { width: 1, color: data.nodes.map(n => n.pred === n.label ? '#00ff00' : '#ff0000') } 
+                        },
+                        text: data.nodes.map(n => `ID: ${n.id} | Pred: ${n.pred}`)
+                    };
+
+                    const layout = {
+                        title: `GNN Learning Process - Epoch ${data.epoch}`,
+                        paper_bgcolor: '#121212',
+                        plot_bgcolor: '#121212',
+                        font: { color: '#fff' },
+                        margin: { t: 50, b: 50, l: 50, r: 50 }
+                    };
+
+                    Plotly.react(chartDiv, [trace], layout);
+                }
+            };
+        };
+    </script>
+</body>
+</html>
